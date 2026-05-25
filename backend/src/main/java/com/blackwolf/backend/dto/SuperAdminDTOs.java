@@ -2,20 +2,14 @@ package com.blackwolf.backend.dto;
 
 import lombok.Data;
 import java.util.List;
-import java.util.Map;
 
 public class SuperAdminDTOs {
 
+    // GlobalDashboard removed in Mythonos refactor — relied on deleted SOC entities ThreatEvent/Sensor/BlockedIP.
     @Data
     public static class GlobalDashboard {
         private int totalCompanies;
-        private long totalThreats;
-        private long threatsToday;
-        private int totalSensors;
-        private int activeSensors;
-        private int totalBlockedIPs;
         private List<CompanySummary> companies;
-        private Map<String, Long> globalAttackDistribution;
     }
 
     @Data
@@ -25,7 +19,5 @@ public class SuperAdminDTOs {
         private String domain;
         private String plan;
         private String status;
-        private long threatCount;
-        private int sensorCount;
     }
 }

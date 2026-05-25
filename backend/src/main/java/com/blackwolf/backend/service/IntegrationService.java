@@ -1,8 +1,12 @@
 package com.blackwolf.backend.service;
 
 import com.blackwolf.backend.dto.IntegrationDTOs.*;
-import com.blackwolf.backend.model.*;
-import com.blackwolf.backend.repository.*;
+import com.blackwolf.backend.model.Integration;
+import com.blackwolf.backend.model.IntegrationTicket;
+import com.blackwolf.backend.model.IntegrationPage;
+import com.blackwolf.backend.repository.IntegrationRepository;
+import com.blackwolf.backend.repository.IntegrationTicketRepository;
+import com.blackwolf.backend.repository.IntegrationPageRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -277,35 +281,8 @@ public class IntegrationService {
         }
     }
 
-    // ===== Auto-dispatch on incident creation =====
-
-    public void autoDispatchIncident(String companyId, Incident incident) {
-        int severity = mapSeverity(incident.getSeverity());
-
-        // Auto-create tickets
-        integrationRepository.findByCompanyIdAndCategoryAndIsActiveTrue(companyId, "ticketing").forEach(integration -> {
-            if (integration.isAutoCreateTickets() && severity >= integration.getMinSeverityTicket()) {
-                try {
-                    createTicket(companyId, incident.getId(), integration.getId());
-                    log.info("Auto-created {} ticket for incident {}", integration.getProvider(), incident.getId());
-                } catch (Exception e) {
-                    log.warn("Auto-ticket failed for {}: {}", integration.getProvider(), e.getMessage());
-                }
-            }
-        });
-
-        // Auto-page
-        integrationRepository.findByCompanyIdAndCategoryAndIsActiveTrue(companyId, "alerting").forEach(integration -> {
-            if (integration.isAutoPage() && severity >= integration.getMinSeverityPage()) {
-                try {
-                    pageIncident(companyId, incident.getId(), integration.getId());
-                    log.info("Auto-paged {} for incident {}", integration.getProvider(), incident.getId());
-                } catch (Exception e) {
-                    log.warn("Auto-page failed for {}: {}", integration.getProvider(), e.getMessage());
-                }
-            }
-        });
-    }
+    // Removed in Mythonos refactor — relied on deleted SOC entity Incident.
+    // public void autoDispatchIncident(String companyId, Incident incident) { ... }
 
     public List<TicketResponse> getTicketsForIncident(String incidentId) {
         return ticketRepository.findByIncidentId(incidentId).stream().map(t -> {
@@ -357,11 +334,11 @@ public class IntegrationService {
 
         Map<String, Object> fields = new LinkedHashMap<>();
         fields.put("project", Map.of("key", config.get("projectKey")));
-        fields.put("summary", "[BlackWolf SOC] Security Incident: " + incidentId);
+        fields.put("summary", "[Mythonos] Security Incident: " + incidentId);
         fields.put("description", Map.of(
                 "type", "doc", "version", 1,
                 "content", List.of(Map.of("type", "paragraph", "content", List.of(
-                        Map.of("type", "text", "text", "Security incident created by BlackWolf SOC. Incident ID: " + incidentId)
+                        Map.of("type", "text", "text", "Security incident created by Mythonos. Incident ID: " + incidentId)
                 )))
         ));
         fields.put("issuetype", Map.of("name", config.getOrDefault("issueType", "Bug")));
@@ -384,8 +361,8 @@ public class IntegrationService {
         headers.setContentType(MediaType.APPLICATION_JSON);
 
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("short_description", "[BlackWolf SOC] Security Incident: " + incidentId);
-        body.put("description", "Security incident created by BlackWolf SOC. Incident ID: " + incidentId);
+        body.put("short_description", "[Mythonos] Security Incident: " + incidentId);
+        body.put("description", "Security incident created by Mythonos. Incident ID: " + incidentId);
         body.put("urgency", "1");
         body.put("impact", "1");
 
@@ -409,9 +386,9 @@ public class IntegrationService {
         body.put("routing_key", config.get("routingKey"));
         body.put("event_action", "trigger");
         body.put("payload", Map.of(
-                "summary", "[BlackWolf SOC] Security Incident: " + incidentId,
+                "summary", "[Mythonos] Security Incident: " + incidentId,
                 "severity", "critical",
-                "source", "blackwolf-soc",
+                "source", "mythonos",
                 "component", "incident-" + incidentId,
                 "group", "security"
         ));
@@ -428,9 +405,9 @@ public class IntegrationService {
         headers.setContentType(MediaType.APPLICATION_JSON);
 
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("message", "[BlackWolf SOC] Security Incident: " + incidentId);
+        body.put("message", "[Mythonos] Security Incident: " + incidentId);
         body.put("alias", "blackwolf-incident-" + incidentId);
-        body.put("description", "Security incident from BlackWolf SOC. Incident ID: " + incidentId);
+        body.put("description", "Security incident from Mythonos. Incident ID: " + incidentId);
         body.put("priority", "P1");
         body.put("tags", List.of("security", "blackwolf", "incident"));
         if (config.get("teamId") != null) {

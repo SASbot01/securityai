@@ -1,4 +1,4 @@
-name: blackwolf-soc
+name: mythonos
 
 services:
   mysql:
@@ -6,13 +6,13 @@ services:
     restart: always
     environment:
       MYSQL_ROOT_PASSWORD: admin
-      MYSQL_DATABASE: blackwolf
+      MYSQL_DATABASE: mythonos
     ports:
       - "3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     networks:
-      - blackwolf-net
+      - mythonos-net
     healthcheck:
       test: ["CMD", "mysqladmin" ,"ping", "-h", "localhost"]
       timeout: 20s
@@ -31,15 +31,15 @@ services:
     volumes:
       - minio_data:/data
     networks:
-      - blackwolf-net
+      - mythonos-net
 
   lldap:
     image: lldap/lldap:latest
     restart: always
     environment:
-      LLDAP_JWT_SECRET: ${LDAP_JWT_SECRET:-change-me-jwt-secret-blackwolf}
+      LLDAP_JWT_SECRET: ${LDAP_JWT_SECRET:-change-me-jwt-secret-mythonos}
       LLDAP_LDAP_USER_PASS: ${LDAP_ADMIN_PASSWORD:-admin1234}
-      LLDAP_LDAP_BASE_DN: ${LDAP_BASE_DN:-dc=blackwolf,dc=io}
+      LLDAP_LDAP_BASE_DN: ${LDAP_BASE_DN:-dc=mythonos,dc=io}
       LLDAP_DATABASE_URL: sqlite:///data/lldap_db.sqlite?mode=rwc
     ports:
       - "3890:3890"
@@ -47,7 +47,7 @@ services:
     volumes:
       - lldap_data:/data
     networks:
-      - blackwolf-net
+      - mythonos-net
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:17170 || exit 1"]
       interval: 10s
@@ -64,7 +64,7 @@ services:
     volumes:
       - redis_data:/data
     networks:
-      - blackwolf-net
+      - mythonos-net
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -84,7 +84,7 @@ services:
     volumes:
       - es_data:/usr/share/elasticsearch/data
     networks:
-      - blackwolf-net
+      - mythonos-net
     healthcheck:
       test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -q '\"status\":\"green\"\\|\"status\":\"yellow\"'"]
       interval: 30s
@@ -100,7 +100,7 @@ services:
       - "8081:8080"
     environment:
       MYSQL_HOST: mysql
-      MYSQL_DATABASE: blackwolf
+      MYSQL_DATABASE: mythonos
       MYSQL_USER: root
       MYSQL_PASSWORD: admin
       MINIO_URL: http://minio:9000
@@ -140,14 +140,14 @@ services:
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-false}
       MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-false}
-      ALERT_FROM_EMAIL: ${ALERT_FROM_EMAIL:-soc@blackwolf.io}
-      APP_BASE_URL: ${APP_BASE_URL:-https://soc.blackwolfsec.io}
+      ALERT_FROM_EMAIL: ${ALERT_FROM_EMAIL:-alerts@mythonos.io}
+      APP_BASE_URL: ${APP_BASE_URL:-https://app.mythonos.io}
       PROSPECTOR_API_KEY: ${PROSPECTOR_API_KEY:-}
       LDAP_URL: http://lldap:17170
       LDAP_ADMIN_USER: admin
       LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD:-admin1234}
-      LDAP_BASE_DN: ${LDAP_BASE_DN:-dc=blackwolf,dc=io}
-      CORS_ALLOWED_ORIGINS: https://soc.blackwolfsec.io,http://soc.blackwolfsec.io,http://localhost:5173,http://localhost:80
+      LDAP_BASE_DN: ${LDAP_BASE_DN:-dc=mythonos,dc=io}
+      CORS_ALLOWED_ORIGINS: https://app.mythonos.io,http://app.mythonos.io,http://localhost:5173,http://localhost:80
     depends_on:
       mysql:
         condition: service_healthy
@@ -160,7 +160,7 @@ services:
       lldap:
         condition: service_healthy
     networks:
-      - blackwolf-net
+      - mythonos-net
 
   frontend:
     build:
@@ -177,34 +177,8 @@ services:
       - nginx_logs:/var/log/nginx
     depends_on:
       - backend
-      - mythonos-engine
     networks:
-      - blackwolf-net
-
-  # ── Mythonos: autonomous vulnerability research agent ──
-  # Uses Claude Opus 4.6 today; flip MYTHONOS_MODEL to mythos-preview
-  # when Anthropic publishes Mythos. No other code changes required.
-  mythonos-engine:
-    build:
-      context: ../mythonos-engine
-      dockerfile: Dockerfile
-    restart: always
-    environment:
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      MYTHONOS_MODEL: ${MYTHONOS_MODEL:-claude-opus-4-6}
-      MYTHONOS_AUTH_TOKEN: ${MYTHONOS_AUTH_TOKEN:-change-me-mythonos-token}
-      MYTHONOS_MAX_ITERATIONS: ${MYTHONOS_MAX_ITERATIONS:-40}
-      MYTHONOS_PROMPT_CACHE: "true"
-      MYTHONOS_SANDBOX: inline
-      PORT: "3900"
-      HOST: "0.0.0.0"
-    volumes:
-      - mythonos_data:/app/data
-      - mythonos_targets:/app/targets
-    expose:
-      - "3900"
-    networks:
-      - blackwolf-net
+      - mythonos-net
 
   tunnel:
     image: cloudflare/cloudflared:latest
@@ -216,46 +190,7 @@ services:
       - frontend
       - backend
     networks:
-      - blackwolf-net
-
-  suricata:
-    image: jasonish/suricata:7.0
-    restart: always
-    network_mode: host
-    cap_add:
-      - NET_ADMIN
-      - NET_RAW
-      - SYS_NICE
-    volumes:
-      - suricata_logs:/var/log/suricata
-      - ./suricata/suricata.yaml:/etc/suricata/suricata.yaml:ro
-      - ./suricata/threshold.config:/etc/suricata/threshold.config:ro
-      - ./suricata/scan-detect.rules:/etc/suricata/scan-detect.rules:ro
-    entrypoint:
-      - suricata
-      - -c
-      - /etc/suricata/suricata.yaml
-      - -i
-      - ${SURICATA_INTERFACE:-enp1s0}
-
-  suricata-bridge:
-    build:
-      context: ./suricata-bridge
-    restart: always
-    depends_on:
-      - backend
-      - suricata
-    volumes:
-      - suricata_logs:/var/log/suricata:ro
-    environment:
-      EVE_JSON_PATH: /var/log/suricata/eve.json
-      SOC_API_URL: http://backend:8080/api/v1
-      SOC_API_KEY: ${SOC_API_KEY}
-      SOC_COMPANY_ID: ${SOC_COMPANY_ID}
-      SOC_SENSOR_ID: ${SOC_SENSOR_ID:-sensor-suricata-ids}
-      BRIDGE_BATCH_INTERVAL: ${BRIDGE_BATCH_INTERVAL:-10}
-    networks:
-      - blackwolf-net
+      - mythonos-net
 
   auth-monitor:
     build:
@@ -273,38 +208,7 @@ services:
       SOC_SENSOR_ID: sensor-auth-monitor
       BRIDGE_BATCH_INTERVAL: ${BRIDGE_BATCH_INTERVAL:-10}
     networks:
-      - blackwolf-net
-
-  honeypot:
-    build:
-      context: ./honeypot
-    restart: always
-    depends_on:
-      - backend
-    ports:
-      - "${HONEYPOT_SSH_PORT:-2222}:2222"
-      - "${HONEYPOT_HTTP_PORT:-8443}:8443"
-      - "${HONEYPOT_FTP_PORT:-2121}:2121"
-      - "${HONEYPOT_TELNET_PORT:-2323}:2323"
-      - "${HONEYPOT_SMTP_PORT:-2525}:2525"
-      - "${HONEYPOT_MYSQL_PORT:-13306}:13306"
-      - "${HONEYPOT_RDP_PORT:-13389}:13389"
-    environment:
-      HONEYPOT_SSH_PORT: "2222"
-      HONEYPOT_HTTP_PORT: "8443"
-      HONEYPOT_FTP_PORT: "2121"
-      HONEYPOT_TELNET_PORT: "2323"
-      HONEYPOT_SMTP_PORT: "2525"
-      HONEYPOT_MYSQL_PORT: "13306"
-      HONEYPOT_RDP_PORT: "13389"
-      SOC_API_URL: http://backend:8080/api/v1
-      SOC_API_KEY: ${SOC_API_KEY}
-      SOC_COMPANY_ID: ${SOC_COMPANY_ID}
-      SOC_SENSOR_ID: sensor-honeypot
-      BRIDGE_BATCH_INTERVAL: ${BRIDGE_BATCH_INTERVAL:-10}
-      HOST_IP: ${HOST_IP:-192.168.1.39}
-    networks:
-      - blackwolf-net
+      - mythonos-net
 
   nginx-monitor:
     build:
@@ -326,7 +230,7 @@ services:
       SCAN_THRESHOLD: "20"
       TRUSTED_PREFIXES: "127.0.0.,198.41.192."
     networks:
-      - blackwolf-net
+      - mythonos-net
 
   backup-monitor:
     build:
@@ -344,7 +248,7 @@ services:
     volumes:
       - /var/backups:/var/backups:ro
     networks:
-      - blackwolf-net
+      - mythonos-net
 
   # linkedin-prospector: DISABLED — non-cybersecurity agent removed from SOC
   # Prospection and sales outreach belong to Dashboard-Ops, not SOC.
@@ -364,26 +268,9 @@ services:
   #   volumes:
   #     - linkedin_cookies:/app/cookies
   #   networks:
-  #     - blackwolf-net
+  #     - mythonos-net
 
-  # === TIER 2+3: ML & Scanner Microservices ===
-
-  ueba-ml:
-    build:
-      context: ./ueba-ml
-      dockerfile: Dockerfile
-    restart: always
-    environment:
-      MYSQL_HOST: mysql
-      MYSQL_USER: root
-      MYSQL_PASSWORD: admin
-      MYSQL_DATABASE: blackwolf
-      SOC_API_URL: http://backend:8080
-    depends_on:
-      mysql:
-        condition: service_healthy
-    networks:
-      - blackwolf-net
+  # === Scanner Microservices ===
 
   asm-scanner:
     build:
@@ -394,47 +281,17 @@ services:
       MYSQL_HOST: mysql
       MYSQL_USER: root
       MYSQL_PASSWORD: admin
-      MYSQL_DATABASE: blackwolf
+      MYSQL_DATABASE: mythonos
       SOC_API_URL: http://backend:8080
       SOC_API_KEY: ${SOC_API_KEY:-}
     depends_on:
       mysql:
         condition: service_healthy
     networks:
-      - blackwolf-net
-
-  zeek:
-    image: zeek/zeek:latest
-    restart: always
-    network_mode: host
-    volumes:
-      - zeek_logs:/opt/zeek/logs
-      - /opt/zeek/etc:/opt/zeek/etc
-    command: ["/opt/zeek/bin/zeek", "-i", "${SURICATA_INTERFACE:-eth0}", "local"]
-    profiles:
-      - nta
-
-  zeek-bridge:
-    build:
-      context: ./zeek-bridge
-      dockerfile: Dockerfile
-    restart: always
-    environment:
-      SOC_API_URL: http://backend:8080
-      SOC_API_KEY: ${SOC_API_KEY:-}
-      SOC_COMPANY_ID: ${SOC_COMPANY_ID:-}
-      ZEEK_LOG_DIR: /opt/zeek/logs/current
-    volumes:
-      - zeek_logs:/opt/zeek/logs:ro
-    depends_on:
-      - backend
-    networks:
-      - blackwolf-net
-    profiles:
-      - nta
+      - mythonos-net
 
 networks:
-  blackwolf-net:
+  mythonos-net:
     driver: bridge
 
 volumes:
@@ -443,9 +300,5 @@ volumes:
   minio_data:
   redis_data:
   es_data:
-  suricata_logs:
   nginx_logs:
   linkedin_cookies:
-  zeek_logs:
-  mythonos_data:
-  mythonos_targets:

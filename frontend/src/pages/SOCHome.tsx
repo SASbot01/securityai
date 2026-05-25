@@ -340,14 +340,17 @@ export default function SOCHome() {
         const res = await api.get('/dashboard/overview');
         if (!cancelled && res.data) {
           const d = res.data;
+          // Backend devuelve { stats: { total_threats, threats_today, active_sensors, blocked_ips }, recent_threats }
+          const s = d.stats || {};
           setOverview({
-            totalThreats: d.totalThreats ?? 0,
-            activeSensors: d.activeSensors ?? 0,
-            threatsToday: d.threatsToday ?? 0,
-            blockedIps: d.blockedIps ?? 0,
+            totalThreats: s.total_threats ?? d.totalThreats ?? 0,
+            activeSensors: s.active_sensors ?? d.activeSensors ?? 0,
+            threatsToday: s.threats_today ?? d.threatsToday ?? 0,
+            blockedIps: s.blocked_ips ?? d.blockedIps ?? 0,
           });
-          if (Array.isArray(d.recentThreats)) {
-            setThreats(d.recentThreats.slice(0, 5));
+          const recent = d.recent_threats ?? d.recentThreats;
+          if (Array.isArray(recent)) {
+            setThreats(recent.slice(0, 5));
           }
         }
       } catch {

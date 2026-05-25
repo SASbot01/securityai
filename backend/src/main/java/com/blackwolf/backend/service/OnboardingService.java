@@ -2,8 +2,14 @@ package com.blackwolf.backend.service;
 
 import com.blackwolf.backend.dto.BillingDTOs.CheckoutResponse;
 import com.blackwolf.backend.dto.OnboardingDTOs.*;
-import com.blackwolf.backend.model.*;
-import com.blackwolf.backend.repository.*;
+import com.blackwolf.backend.model.AlertConfiguration;
+import com.blackwolf.backend.model.Company;
+import com.blackwolf.backend.model.OnboardingRequest;
+import com.blackwolf.backend.model.User;
+import com.blackwolf.backend.repository.AlertConfigurationRepository;
+import com.blackwolf.backend.repository.CompanyRepository;
+import com.blackwolf.backend.repository.OnboardingRequestRepository;
+import com.blackwolf.backend.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,11 +44,7 @@ public class OnboardingService {
     @Autowired
     private BillingService billingService;
 
-    @Autowired
-    private EmailSequenceService emailSequenceService;
-
-    @Autowired
-    private SalesOutreachBot salesOutreachBot;
+    // EmailSequenceService and SalesOutreachBot removed in Mythonos refactor — services deleted.
 
     public OnboardingRequest submit(OnboardingFormRequest form) {
         OnboardingRequest req = new OnboardingRequest();
@@ -265,21 +267,8 @@ public class OnboardingService {
             log.warn("Failed to create Stripe customer for {}: {}", req.getCompanyName(), e.getMessage());
         }
 
-        // 5. Schedule onboarding email drip sequence
-        try {
-            emailSequenceService.scheduleOnboardingSequence(
-                    companyId, req.getContactEmail(), req.getCompanyName(), tempPassword);
-            log.info("Onboarding email sequence scheduled for {}", req.getContactEmail());
-        } catch (Exception e) {
-            log.warn("Failed to schedule onboarding emails for {}: {}", req.getCompanyName(), e.getMessage());
-        }
-
-        // 6. Mark prospect as converted (if they came from outreach)
-        try {
-            salesOutreachBot.markConverted(req.getContactEmail(), companyId);
-        } catch (Exception e) {
-            log.debug("No prospect record for {} (direct signup)", req.getContactEmail());
-        }
+        // Removed in Mythonos refactor — EmailSequenceService deleted.
+        // Removed in Mythonos refactor — SalesOutreachBot deleted (no prospect linking).
 
         log.info("=== Provisioning complete for {} ===", req.getCompanyName());
         log.info("  Domain: {}", req.getDomain());

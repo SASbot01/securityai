@@ -3,7 +3,6 @@ package com.blackwolf.backend.service;
 import com.blackwolf.backend.dto.BillingDTOs.*;
 import com.blackwolf.backend.model.Company;
 import com.blackwolf.backend.model.Invoice;
-import com.blackwolf.backend.repository.AssetRepository;
 import com.blackwolf.backend.repository.CompanyRepository;
 import com.blackwolf.backend.repository.InvoiceRepository;
 import com.blackwolf.backend.repository.UserRepository;
@@ -36,8 +35,7 @@ public class BillingService {
     @Autowired
     private InvoiceRepository invoiceRepository;
 
-    @Autowired
-    private AssetRepository assetRepository;
+    // AssetRepository removed in Mythonos refactor — relied on deleted SOC entity Asset.
 
     @Autowired
     private UserRepository userRepository;
@@ -328,9 +326,9 @@ public class BillingService {
         overview.setCurrentPeriodEnd(company.getCurrentPeriodEnd());
         overview.setLimits(getLimitsForPlan(company.getPlan()));
 
-        // Usage
+        // Usage — assets removed in Mythonos refactor (Asset entity deleted).
         UsageInfo usage = new UsageInfo();
-        usage.setCurrentAssets(assetRepository.findByCompanyId(companyId).size());
+        usage.setCurrentAssets(0);
         usage.setCurrentUsers(userRepository.findByCompanyId(companyId).size());
         overview.setUsage(usage);
 
@@ -359,22 +357,8 @@ public class BillingService {
     // Plan Enforcement
     // =====================
 
-    public PlanEnforcementResult canAddAsset(String companyId) {
-        Company company = companyRepository.findById(companyId)
-                .orElseThrow(() -> new RuntimeException("Company not found"));
-
-        int current = assetRepository.findByCompanyId(companyId).size();
-        int max = company.getMaxAssets() != null ? company.getMaxAssets() : 50;
-
-        PlanEnforcementResult result = new PlanEnforcementResult();
-        result.setCurrent(current);
-        result.setMax(max);
-        result.setAllowed(current < max);
-        if (!result.isAllowed()) {
-            result.setReason("Asset limit reached (" + current + "/" + max + "). Upgrade your plan for more assets.");
-        }
-        return result;
-    }
+    // Removed in Mythonos refactor — relied on deleted SOC entity Asset.
+    // public PlanEnforcementResult canAddAsset(String companyId) { ... }
 
     public PlanEnforcementResult canAddUser(String companyId) {
         Company company = companyRepository.findById(companyId)

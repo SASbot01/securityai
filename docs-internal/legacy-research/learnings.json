@@ -1,0 +1,233 @@
+[
+  {
+    "id": "17103ec6-6e69-45cf-8403-c25127f28594",
+    "scope": "tech",
+    "technology": "firebase",
+    "learning_type": "false_positive",
+    "pattern": "Firebase web API key (AIza...) exposed in client-side JS is NOT a vulnerability by itself — these keys are public by Google design. Only report if a Firebase backend service is actually enabled AND its rules allow unauthenticated access.",
+    "rationale": "Google documents Firebase web config as public identifiers. Security comes from Firebase Security Rules, not key secrecy. On coriti.com the key AIzaSyCONpbJ7IUtFHXKL9c1GD76bKIZy1ORbno returned CONFIGURATION_NOT_FOUND / API disabled on Firestore and Identity Toolkit — zero attack surface.",
+    "payload": "curl -s \"https://firestore.googleapis.com/v1/projects/PROJECT_ID/databases/(default)/documents/users?key=KEY\" | jq .error.status\n# If PERMISSION_DENIED + \"Cloud Firestore API has not been used\" → false positive, do not report.\ncurl -s -X POST \"https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=KEY\" -H \"Content-Type: application/json\" -d '{\"email\":\"test@example.com\",\"password\":\"TestPass123!\",\"returnSecureToken\":true}' | jq .error.message\n# If CONFIGURATION_NOT_FOUND → Auth disabled, false positive.",
+    "cwe": null,
+    "confidence": 0.95,
+    "status": "approved",
+    "source_scan_ids": [
+      "coriti-manual-validation-2026-04-13"
+    ],
+    "times_applied": 0,
+    "approved_by": "alejandro-cto-bw",
+    "rejected_by": null,
+    "rejection_reason": null,
+    "created_at": "2026-04-13T16:44:13.394Z",
+    "updated_at": "2026-04-13T16:44:13.394Z"
+  },
+  {
+    "id": "cd2d9ee4-76e5-473f-9f40-d80aa8ec3849",
+    "scope": "tech",
+    "technology": "fastly,cloudflare,akamai,cdn",
+    "learning_type": "false_positive",
+    "pattern": "A TLS certificate with 100+ unrelated SAN entries served from a Fastly/Cloudflare/Akamai edge is the standard multi-tenant SNI model — not a vulnerability. Downgrade to informational. Only flag if the cert is served from the customer ORIGIN (not the CDN edge) or private keys are otherwise shared.",
+    "rationale": "Shared certs at CDN layer are isolation-safe: each tenant has independent origin, keys never leave the CDN fabric, SNI routes the request. Reporting this as a vuln burns client trust.",
+    "payload": "dig +short CNAME <target>\n# If resolves to *.fastly.net / *.cloudflare.net / *.akamaiedge.net → CDN, shared cert is expected.",
+    "cwe": null,
+    "confidence": 0.95,
+    "status": "approved",
+    "source_scan_ids": [
+      "coriti-manual-validation-2026-04-13"
+    ],
+    "times_applied": 0,
+    "approved_by": "alejandro-cto-bw",
+    "rejected_by": null,
+    "rejection_reason": null,
+    "created_at": "2026-04-13T16:44:13.394Z",
+    "updated_at": "2026-04-13T16:44:13.394Z"
+  },
+  {
+    "id": "832010d1-c294-408e-92e0-5e08687e082e",
+    "scope": "tech",
+    "technology": "google-maps,google-cloud",
+    "learning_type": "technique",
+    "pattern": "Google Maps API key without HTTP-referer restriction is directly exploitable for billing abuse. Validate by calling Geocoding / Places / Directions from an unrelated origin; if status:OK, confirmed.",
+    "rationale": "Confirmed on coriti.com — key AIzaSyANJ0tN... accepted geocode/place/directions requests from untrusted IP with no referer. Business impact: unbounded billing liability to Google account owner.",
+    "payload": "KEY=\"AIzaSy...\"\ncurl -s \"https://maps.googleapis.com/maps/api/geocode/json?address=Madrid&key=$KEY\" | jq -r .status\n# If \"OK\" → vuln. If \"REQUEST_DENIED\" with referer-blocked → secure.",
+    "cwe": "CWE-287",
+    "confidence": 0.95,
+    "status": "approved",
+    "source_scan_ids": [
+      "coriti-manual-validation-2026-04-13"
+    ],
+    "times_applied": 0,
+    "approved_by": "alejandro-cto-bw",
+    "rejected_by": null,
+    "rejection_reason": null,
+    "created_at": "2026-04-13T16:44:13.394Z",
+    "updated_at": "2026-04-13T16:44:13.394Z"
+  },
+  {
+    "id": "bda87169-c21a-48bc-b231-1046f5826c31",
+    "scope": "global",
+    "technology": null,
+    "learning_type": "technique",
+    "pattern": "Access-Control-Allow-Origin: * combined with Access-Control-Allow-Headers: * on an API that returns any sensitive data is a real CORS misconfiguration. The browser-blocks-credentials rule does NOT eliminate the risk: any attacker origin can read unauthenticated responses that leak internal data.",
+    "rationale": "rest.coriti.com and rest3.coriti.com return ACAO:* + ACAH:* on every endpoint. CSRF-adjacent risk even without credentials. Do not dismiss just because Allow-Credentials is absent.",
+    "payload": "curl -sI -X OPTIONS -H \"Origin: https://attacker.example\" -H \"Access-Control-Request-Method: POST\" https://TARGET/ | grep -i access-control",
+    "cwe": "CWE-942",
+    "confidence": 0.9,
+    "status": "approved",
+    "source_scan_ids": [
+      "coriti-manual-validation-2026-04-13"
+    ],
+    "times_applied": 0,
+    "approved_by": "alejandro-cto-bw",
+    "rejected_by": null,
+    "rejection_reason": null,
+    "created_at": "2026-04-13T16:44:13.394Z",
+    "updated_at": "2026-04-13T16:44:13.394Z"
+  },
+  {
+    "id": "396ce7fb-7875-4ee7-98da-f9ff57ada5c3",
+    "scope": "tech",
+    "technology": "php,phpsessid",
+    "learning_type": "technique",
+    "pattern": "PHPSESSID Set-Cookie missing Secure, HttpOnly, and SameSite is an exploitable session-hijacking vector when combined with any XSS or mixed-content HTTP endpoint. Report as Medium even in absence of known XSS — it reduces defense depth.",
+    "rationale": "Confirmed on rest.coriti.com and rest3.coriti.com. All three flags absent. PHP default behavior; usually fixable with session.cookie_secure=1, session.cookie_httponly=1, session.cookie_samesite=Strict in php.ini or runtime ini_set.",
+    "payload": "curl -sI https://TARGET/ | grep -i \"set-cookie: PHPSESSID\"\n# Confirmed vuln if NO Secure, HttpOnly, or SameSite substring.",
+    "cwe": "CWE-614",
+    "confidence": 0.95,
+    "status": "approved",
+    "source_scan_ids": [
+      "coriti-manual-validation-2026-04-13"
+    ],
+    "times_applied": 0,
+    "approved_by": "alejandro-cto-bw",
+    "rejected_by": null,
+    "rejection_reason": null,
+    "created_at": "2026-04-13T16:44:13.394Z",
+    "updated_at": "2026-04-13T16:44:13.394Z"
+  },
+  {
+    "id": "6c094da7-1e1b-4441-99e7-07feaa127950",
+    "scope": "global",
+    "technology": null,
+    "learning_type": "technique",
+    "pattern": "SPF with ~all (soft-fail) combined with DMARC p=none is exploitable for email spoofing. Spoofed mail often delivers to inbox, not spam. Always cross-check both records — SPF alone or DMARC alone is insufficient.",
+    "rationale": "Confirmed on coriti.com: \"v=spf1 ... ~all\" + \"v=DMARC1; p=none; aspf=r; adkim=r\". p=none means DMARC only reports, never rejects. Customer-facing phishing risk.",
+    "payload": "dig TXT DOMAIN +short | grep -i spf\ndig TXT _dmarc.DOMAIN +short\n# Vuln if: SPF ends in ~all or ?all, AND DMARC has p=none.",
+    "cwe": "CWE-290",
+    "confidence": 0.95,
+    "status": "approved",
+    "source_scan_ids": [
+      "coriti-manual-validation-2026-04-13"
+    ],
+    "times_applied": 0,
+    "approved_by": "alejandro-cto-bw",
+    "rejected_by": null,
+    "rejection_reason": null,
+    "created_at": "2026-04-13T16:44:13.394Z",
+    "updated_at": "2026-04-13T16:44:13.394Z"
+  },
+  {
+    "id": "45d3b765-7254-4110-ad9c-148b87597643",
+    "scope": "global",
+    "technology": null,
+    "learning_type": "technique",
+    "pattern": "Server / X-Powered-By / OpenSSL version headers leaked in response enable targeted CVE lookup. Critical when the disclosed component is EOL (e.g. OpenSSL 1.0.2k EOL since 2019).",
+    "rationale": "rest.coriti.com: \"Server: Apache/2.4.65 () OpenSSL/1.0.2k-fips PHP/8.2.29\" + \"X-Powered-By: PHP/8.2.29\". Combine with CVE search → targeted exploit recommendations.",
+    "payload": "curl -sI https://TARGET/ | grep -iE \"^(server|x-powered-by):\"\n# Cross-reference versions against https://cve.mitre.org",
+    "cwe": "CWE-200",
+    "confidence": 0.9,
+    "status": "approved",
+    "source_scan_ids": [
+      "coriti-manual-validation-2026-04-13"
+    ],
+    "times_applied": 0,
+    "approved_by": "alejandro-cto-bw",
+    "rejected_by": null,
+    "rejection_reason": null,
+    "created_at": "2026-04-13T16:44:13.394Z",
+    "updated_at": "2026-04-13T16:44:13.394Z"
+  },
+  {
+    "id": "e8e13c3b-6088-4e74-9403-187ad51f1ae8",
+    "scope": "global",
+    "technology": null,
+    "learning_type": "technique",
+    "pattern": "HSTS present on main site but absent on api/rest subdomains is a common partial-deployment mistake. Always test ALL subdomains for Strict-Transport-Security separately — CDN-fronted main site often has HSTS while origin-exposed APIs do not.",
+    "rationale": "coriti.com and app.coriti.com (Fastly) return HSTS. rest.coriti.com and rest3.coriti.com (direct Apache) do not. Downgrade MITM possible on public WiFi for API clients.",
+    "payload": "for h in TARGET api.TARGET rest.TARGET app.TARGET; do\n  echo -n \"$h: \"; curl -sI \"https://$h/\" | grep -i strict-transport-security || echo \"MISSING\"\ndone",
+    "cwe": "CWE-319",
+    "confidence": 0.9,
+    "status": "approved",
+    "source_scan_ids": [
+      "coriti-manual-validation-2026-04-13"
+    ],
+    "times_applied": 0,
+    "approved_by": "alejandro-cto-bw",
+    "rejected_by": null,
+    "rejection_reason": null,
+    "created_at": "2026-04-13T16:44:13.394Z",
+    "updated_at": "2026-04-13T16:44:13.394Z"
+  },
+  {
+    "id": "545613cf-91a5-4d26-9471-0d67e62979c0",
+    "scope": "tech",
+    "technology": "siteground",
+    "learning_type": "fingerprint",
+    "pattern": "Response header \"sg-captcha: challenge\" or \"host-header: 8441280b0c35cbc1147f8ba998a563a7\" identifies SiteGround managed hosting. After a few probe requests SiteGround auto-blocks with a captcha challenge that breaks automated SQLi/fuzzing. Switch strategy: request IP allowlist before active testing, or perform manual authenticated testing with Burp.",
+    "rationale": "Observed on v2.coriti.com and api.coriti.com. SiteGround proxy intercepts and returns 202 with captcha page. Further payload testing is wasted effort without allowlist.",
+    "payload": "curl -sI https://TARGET/ | grep -iE \"sg-captcha|host-header: 8441280\"",
+    "cwe": null,
+    "confidence": 0.95,
+    "status": "approved",
+    "source_scan_ids": [
+      "coriti-manual-validation-2026-04-13"
+    ],
+    "times_applied": 0,
+    "approved_by": "alejandro-cto-bw",
+    "rejected_by": null,
+    "rejection_reason": null,
+    "created_at": "2026-04-13T16:44:13.394Z",
+    "updated_at": "2026-04-13T16:44:13.394Z"
+  },
+  {
+    "id": "5b2a78c8-5952-4d7f-a30f-07ccb27f3f71",
+    "scope": "global",
+    "technology": null,
+    "learning_type": "playbook",
+    "pattern": "QUALITY GATE before calling report_finding(): (1) dedupe — call listFindings(scanId) and skip if same title+location already exists; (2) reproducible evidence — include exact curl and verbatim response snippet in `reproduction`; (3) severity must map to a CVSS 3.1 vector in `description`; (4) business impact in one plain-language sentence; (5) confidence=high requires an actual exploit/probe response, not theoretical inference. If any gate fails → downgrade to info or skip.",
+    "rationale": "Prevents AI-slop reports (Firebase-web-key, Fastly-shared-cert, speculative SQLi). Matches HackerOne submission standards and client-trust requirements.",
+    "payload": null,
+    "cwe": null,
+    "confidence": 0.98,
+    "status": "approved",
+    "source_scan_ids": [
+      "coriti-manual-validation-2026-04-13"
+    ],
+    "times_applied": 0,
+    "approved_by": "alejandro-cto-bw",
+    "rejected_by": null,
+    "rejection_reason": null,
+    "created_at": "2026-04-13T16:44:13.394Z",
+    "updated_at": "2026-04-13T16:44:13.394Z"
+  },
+  {
+    "id": "1ce5ae78-458e-431d-96df-1f7e193ad141",
+    "scope": "global",
+    "technology": null,
+    "learning_type": "playbook",
+    "pattern": "Before submitting a CORS/CSRF/cookie finding: explicitly test whether Access-Control-Allow-Credentials is true. ACAO:* + Allow-Credentials:true = critical. ACAO:* without Allow-Credentials = still medium (reveals public endpoint data cross-origin), but the exploit chain is different and must be described accurately.",
+    "rationale": "Common mis-classification. Writing \"CORS allows session theft\" when Allow-Credentials is absent is technically wrong and kills credibility.",
+    "payload": "curl -sI -X OPTIONS -H \"Origin: https://attacker.example\" -H \"Access-Control-Request-Credentials: true\" https://TARGET/ | grep -iE \"access-control-allow-(origin|credentials)\"",
+    "cwe": null,
+    "confidence": 0.9,
+    "status": "approved",
+    "source_scan_ids": [
+      "coriti-manual-validation-2026-04-13"
+    ],
+    "times_applied": 0,
+    "approved_by": "alejandro-cto-bw",
+    "rejected_by": null,
+    "rejection_reason": null,
+    "created_at": "2026-04-13T16:44:13.394Z",
+    "updated_at": "2026-04-13T16:44:13.394Z"
+  }
+]

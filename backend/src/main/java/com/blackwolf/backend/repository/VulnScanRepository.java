@@ -1,11 +1,3 @@
 package com.blackwolf.backend.repository;
-
-import com.blackwolf.backend.model.VulnScan;
-import org.springframework.data.jpa.repository.JpaRepository;
-
-import java.util.List;
-
-public interface VulnScanRepository extends JpaRepository<VulnScan, Long> {
-
-    List<VulnScan> findByCompanyIdOrderByStartedAtDesc(String companyId);
-}
+// Orphan — original entity removed during Mythonos refactor. Kept as placeholder.
+public interface VulnScanRepository {}

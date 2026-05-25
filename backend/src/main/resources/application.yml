@@ -1,8 +1,8 @@
 spring:
   application:
-    name: blackwolf-backend
+    name: mythonos-api
   datasource:
-    url: jdbc:mysql://${MYSQL_HOST:localhost}:3306/${MYSQL_DATABASE:blackwolf}
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:3306/${MYSQL_DATABASE:mythonos}
     username: ${MYSQL_USER:root}
     password: ${MYSQL_PASSWORD:root}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -22,7 +22,7 @@ minio:
   url: ${MINIO_URL:http://localhost:9000}
   access-key: ${MINIO_ROOT_USER:minioadmin}
   secret-key: ${MINIO_ROOT_PASSWORD:minioadmin}
-  bucket: ${MINIO_BUCKET:blackwolf-assets}
+  bucket: ${MINIO_BUCKET:mythonos-assets}
 
 jwt:
   secret: ${JWT_SECRET}
@@ -68,7 +68,7 @@ threatintel:
 
 # Alert defaults
 alerts:
-  from-email: ${ALERT_FROM_EMAIL:soc@blackwolf.io}
+  from-email: ${ALERT_FROM_EMAIL:alerts@mythonos.io}
   global-slack-webhook: ${GLOBAL_SLACK_WEBHOOK:}
   global-slack-enabled: ${GLOBAL_SLACK_ENABLED:true}
 
@@ -87,7 +87,7 @@ management:
 
 info:
   app:
-    name: BlackWolf SOC
+    name: Mythonos
     version: 2.0.0
     description: Enterprise Security Operations Platform
 
@@ -159,7 +159,7 @@ ldap:
   url: ${LDAP_URL:http://lldap:17170}
   admin-user: ${LDAP_ADMIN_USER:admin}
   admin-password: ${LDAP_ADMIN_PASSWORD:admin}
-  base-dn: ${LDAP_BASE_DN:dc=blackwolf,dc=io}
+  base-dn: ${LDAP_BASE_DN:dc=mythonos,dc=io}
 
 # Maintenance tasks
 maintenance:

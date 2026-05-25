@@ -26,7 +26,7 @@ import java.util.UUID;
 public class MfaService {
 
     private static final Logger log = LoggerFactory.getLogger(MfaService.class);
-    private static final String ISSUER = "BlackWolf SOC";
+    private static final String ISSUER = "Mythonos";
 
     @Autowired
     private UserRepository userRepository;

@@ -5,7 +5,6 @@ import com.blackwolf.backend.model.AlertConfiguration;
 import com.blackwolf.backend.model.AlertHistory;
 import com.blackwolf.backend.model.BackupStatus;
 import com.blackwolf.backend.model.Company;
-import com.blackwolf.backend.model.ThreatEvent;
 import com.blackwolf.backend.repository.AlertConfigurationRepository;
 import com.blackwolf.backend.repository.AlertHistoryRepository;
 import com.blackwolf.backend.repository.CompanyRepository;
@@ -24,6 +23,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+/**
+ * AlertService trimmed for Mythonos: SOC-specific paths removed.
+ * Critical contract preserved: {@link #sendBackupFailureAlert(BackupStatus)} is
+ * used by the backups module (see docs-internal/MYTHONOS_LEGACY_BACKUPS.md).
+ */
 @Service
 public class AlertService {
 
@@ -41,10 +45,7 @@ public class AlertService {
     @Autowired
     private CompanyRepository companyRepository;
 
-    @Autowired
-    private EmailTemplateService emailTemplateService;
-
-    @Value("${alerts.from-email:soc@blackwolf.io}")
+    @Value("${alerts.from-email:alerts@mythonos.io}")
     private String fromEmail;
 
     @Value("${alerts.global-slack-webhook:}")
@@ -88,99 +89,22 @@ public class AlertService {
         configRepository.deleteById(id);
     }
 
-    // Fire alerts for a threat event
-    public void fireAlertsForThreat(ThreatEvent threat) {
-        String companyName = getCompanyName(threat.getCompanyId());
-
-        // Per-company alerts
-        List<AlertConfiguration> configs = configRepository.findByCompanyIdAndIsActiveTrue(threat.getCompanyId());
-        for (AlertConfiguration config : configs) {
-            if (threat.getSeverity() != null && threat.getSeverity() >= config.getMinSeverity()) {
-                String subject = "[BlackWolf SOC] " + threat.getThreatType() + " - Severity " + threat.getSeverity();
-                String message = buildThreatMessage(threat);
-
-                try {
-                    switch (config.getAlertType()) {
-                        case "email" -> sendEmail(config.getDestination(), subject, message);
-                        case "slack" -> sendSlack(config.getDestination(), subject, message);
-                        case "webhook" -> sendWebhook(config.getDestination(), threat);
-                    }
-                    saveHistory(threat.getCompanyId(), config, threat.getId(), null, subject, message, "sent");
-                } catch (Exception e) {
-                    log.error("Failed to send alert: {}", e.getMessage());
-                    saveHistory(threat.getCompanyId(), config, threat.getId(), null, subject, message, "failed");
-                }
-            }
-        }
-
-        // Global Slack per-event alerts disabled.
-        // Consolidated reports are sent every 6 hours by AiThreatAnalystService.
-    }
-
-    // Fire alerts for an incident (rate-limited + severity-filtered)
-    public void fireAlertsForIncident(String companyId, String incidentId, String title, String severity) {
-        // Only fire immediate alerts for critical/high incidents; skip medium/low to reduce noise
-        if (!"critical".equals(severity) && !"high".equals(severity)) {
-            log.debug("Skipping immediate alert for {} severity incident {}", severity, incidentId);
-            return;
-        }
-
-        // Rate limiting: max 20 alerts per company per hour
-        long recentAlertCount = historyRepository.countByCompanyIdAndSentAtAfter(
-                companyId, LocalDateTime.now().minusHours(1));
-        if (recentAlertCount >= 20) {
-            log.warn("Alert rate limit reached for company {} ({} alerts in last hour), skipping alert for incident {}",
-                    companyId, recentAlertCount, incidentId);
-            return;
-        }
-
-        String companyName = getCompanyName(companyId);
-
-        // Per-company alerts
-        List<AlertConfiguration> configs = configRepository.findByCompanyIdAndIsActiveTrue(companyId);
-        int severityNum = switch (severity) {
-            case "critical" -> 10;
-            case "high" -> 8;
-            case "medium" -> 5;
-            default -> 3;
-        };
-
-        for (AlertConfiguration config : configs) {
-            if (severityNum >= config.getMinSeverity()) {
-                String subject = "[BlackWolf SOC] INCIDENT: " + title;
-                String message = "New incident created: " + title + "\nSeverity: " + severity + "\nID: " + incidentId;
-
-                try {
-                    switch (config.getAlertType()) {
-                        case "email" -> sendEmail(config.getDestination(), subject, message);
-                        case "slack" -> sendSlack(config.getDestination(), subject, message);
-                    }
-                    saveHistory(companyId, config, null, incidentId, subject, message, "sent");
-                } catch (Exception e) {
-                    log.error("Failed to send incident alert: {}", e.getMessage());
-                    saveHistory(companyId, config, null, incidentId, subject, message, "failed");
-                }
-            }
-        }
-    }
-
     private void sendEmail(String to, String subject, String body) {
         if (mailSender == null) {
             log.warn("Mail sender not configured, skipping email to {}", to);
             return;
         }
         try {
-            String htmlContent = emailTemplateService.renderAlertHtml(subject, body);
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            helper.setFrom(fromEmail, "BlackWolf SOC");
+            helper.setFrom(fromEmail, "Mythonos");
             helper.setTo(to);
             helper.setSubject(subject);
-            helper.setText(htmlContent, true);
+            helper.setText(renderHtml(subject, body), true);
             mailSender.send(message);
             log.info("Email alert sent to {}", to);
         } catch (Exception e) {
-            log.error("Failed to send HTML email to {}: {}", to, e.getMessage());
+            log.error("Failed to send email to {}: {}", to, e.getMessage());
             throw new RuntimeException("Email send failed", e);
         }
     }
@@ -196,98 +120,15 @@ public class AlertService {
         }
     }
 
-    private void sendWebhook(String url, ThreatEvent threat) {
-        try {
-            restTemplate.postForEntity(url, threat, String.class);
-            log.info("Webhook alert sent to {}", url);
-        } catch (Exception e) {
-            log.error("Webhook failed: {}", e.getMessage());
-            throw e;
-        }
-    }
-
-    private String buildThreatMessage(ThreatEvent t) {
-        return String.format("""
-                Threat Detected
-                ─────────────────────────
-                Type: %s
-                Severity: %d/10
-                Source IP: %s
-                Target: %s:%d
-                Description: %s
-                Status: %s
-                Time: %s
-                ─────────────────────────
-                BlackWolf SOC - Automated Alert
-                """,
-                t.getThreatType(), t.getSeverity(), t.getSrcIp(),
-                t.getDstIp(), t.getDstPort(), t.getDescription(),
-                t.getStatus(), t.getTimestamp());
-    }
-
-    // ===== Global Slack Channel =====
-
-    private void sendGlobalSlackThreat(ThreatEvent t, String companyName) {
-        if (!globalSlackEnabled || globalSlackWebhook == null || globalSlackWebhook.isBlank()) return;
-
-        String emoji = t.getSeverity() >= 8 ? ":rotating_light:" : t.getSeverity() >= 5 ? ":warning:" : ":information_source:";
-        String severityBar = "`" + "█".repeat(t.getSeverity()) + "░".repeat(10 - t.getSeverity()) + "` " + t.getSeverity() + "/10";
-
-        String text = String.format("""
-                %s *THREAT DETECTED*
-                *Company:* %s
-                *Type:* %s
-                *Severity:* %s
-                *Source:* `%s` → `%s:%d`
-                *Description:* %s
-                *Status:* %s
-                *Time:* %s""",
-                emoji, companyName, t.getThreatType(), severityBar,
-                t.getSrcIp(), t.getDstIp(), t.getDstPort(),
-                t.getDescription() != null ? t.getDescription() : "-",
-                t.getStatus(), t.getTimestamp());
-
-        try {
-            Map<String, String> payload = Map.of("text", text);
-            restTemplate.postForEntity(globalSlackWebhook, payload, String.class);
-            log.info("Global Slack alert sent for {} - {}", companyName, t.getThreatType());
-        } catch (Exception e) {
-            log.error("Global Slack alert failed: {}", e.getMessage());
-        }
-    }
-
-    private void sendGlobalSlackIncident(String companyName, String incidentId, String title, String severity) {
-        if (!globalSlackEnabled || globalSlackWebhook == null || globalSlackWebhook.isBlank()) return;
-
-        String emoji = switch (severity) {
-            case "critical" -> ":red_circle:";
-            case "high" -> ":orange_circle:";
-            case "medium" -> ":yellow_circle:";
-            default -> ":white_circle:";
-        };
-
-        String text = String.format("""
-                %s *NEW INCIDENT*
-                *Company:* %s
-                *Title:* %s
-                *Severity:* %s
-                *ID:* `%s`""",
-                emoji, companyName, title, severity.toUpperCase(), incidentId);
-
-        try {
-            Map<String, String> payload = Map.of("text", text);
-            restTemplate.postForEntity(globalSlackWebhook, payload, String.class);
-            log.info("Global Slack incident alert sent for {}", companyName);
-        } catch (Exception e) {
-            log.error("Global Slack incident alert failed: {}", e.getMessage());
-        }
-    }
-
-    // Fire alert for backup failure/stale
+    /**
+     * BACKUP MODULE CONTRACT — DO NOT BREAK.
+     * Called by {@link BackupMonitorService} on FAILED or STALE backup status.
+     * See docs-internal/MYTHONOS_LEGACY_BACKUPS.md §4.1.
+     */
     public void sendBackupFailureAlert(BackupStatus backup) {
         String companyName = getCompanyName(backup.getCompanyId());
 
-        String subject = "[BlackWolf SOC] BACKUP " + backup.getStatus() + ": " + backup.getJobName() + " on " + backup.getClientHost();
+        String subject = "[Mythonos] BACKUP " + backup.getStatus() + ": " + backup.getJobName() + " on " + backup.getClientHost();
         String message = String.format("""
                 Backup Alert
                 ─────────────────────────
@@ -299,7 +140,7 @@ public class AlertService {
                 Error: %s
                 Time: %s
                 ─────────────────────────
-                BlackWolf SOC - Backup Monitor
+                Mythonos - Backup Monitor
                 """,
                 backup.getClientHost(), backup.getJobName(), backup.getStatus(),
                 backup.getBackupType(), backup.getTarget(),
@@ -364,5 +205,22 @@ public class AlertService {
         h.setStatus(status);
         h.setSentAt(LocalDateTime.now());
         historyRepository.save(h);
+    }
+
+    private String renderHtml(String subject, String body) {
+        String safeBody = body == null ? "" : body
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\n", "<br/>");
+        return """
+                <!doctype html><html><body style="font-family:Inter,Arial,sans-serif;background:#0f0a1a;color:#eee;padding:24px;">
+                <div style="max-width:600px;margin:0 auto;background:#1a1230;border-radius:12px;padding:24px;border-left:4px solid #6B46C1;">
+                <h2 style="color:#A78BFA;margin:0 0 16px 0;">%s</h2>
+                <div style="font-family:'JetBrains Mono',monospace;font-size:13px;line-height:1.6;">%s</div>
+                <hr style="border:0;border-top:1px solid #2d1f4a;margin:24px 0;"/>
+                <p style="font-size:11px;color:#888;margin:0;">Mythonos — AI Security Platform</p>
+                </div></body></html>
+                """.formatted(subject, safeBody);
     }
 }
